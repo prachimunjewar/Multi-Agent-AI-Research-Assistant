@@ -1,156 +1,92 @@
 import streamlit as st
 from graph import graph
 
-st.set_page_config(
-    page_title="AI Research Assistant",
-    page_icon="🔬",
-    layout="wide"
-)
+st.set_page_config(page_title="AI Research Assistant", page_icon="🔬", layout="wide")
 
-st.markdown("""
-<style>
+# session state
+for k, v in [("stage", "input"), ("thread_id", "thread_1"), ("result", None)]:
+    if k not in st.session_state:
+        st.session_state[k] = v
 
-.main {
-    background-color: #f8fafc;
-}
+st.title("🔬 Multi-Agent AI Research Assistant")
+st.caption("Search • Summarize • Fact Check • Approve • Report")
 
-.hero {
-    padding: 2rem;
-    border-radius: 15px;
-    background: linear-gradient(
-        135deg,
-        #4f46e5,
-        #7c3aed
-    );
-    color: white;
-    text-align: center;
-    margin-bottom: 2rem;
-}
+# sidebar
+with st.sidebar:
+    st.title("⚡ Agent Pipeline")
+    stages = ["search", "summarize", "factcheck", "approval", "report"]
+    current = st.session_state.stage
+    icons = {"search": "🌐", "summarize": "📝", "factcheck": "✅", "approval": "👤", "report": "📚"}
+    for s in stages:
+        if s == current:
+            st.markdown(f"**→ {icons[s]} {s.capitalize()}** *(running)*")
+        else:
+            st.markdown(f"  {icons[s]} {s.capitalize()}")
+    st.divider()
+    st.info("Built using LangGraph, Tavily, Groq and Streamlit.")
 
-.hero h1 {
-    font-size: 3rem;
-}
+config = {"configurable": {"thread_id": st.session_state.thread_id}}
 
-.hero p {
-    font-size: 1.1rem;
-}
+# STAGE 1 — input
+if st.session_state.stage == "input":
+    query = st.text_input("Enter a Research Topic", placeholder="e.g. Latest AI trends in healthcare")
+    if st.button("🚀 Start Research"):
+        if not query.strip():
+            st.warning("Please enter a topic.")
+            st.stop()
+        with st.spinner("🌐 Search agent running..."):
+            st.session_state.stage = "search"
+            result = graph.invoke({"query": query, "approved": False}, config=config)
+            st.session_state.result = result
+            st.session_state.stage = "approval"
+            st.rerun()
 
-.card {
-    background: white;
-    padding: 20px;
-    border-radius: 15px;
-    box-shadow: 0px 3px 10px rgba(0,0,0,0.08);
-    margin-bottom: 20px;
-}
+# STAGE 2 — show summary + factcheck, ask for approval
+elif st.session_state.stage == "approval":
+    result = st.session_state.result
 
-.footer {
-    margin-top: 50px;
-    text-align: center;
-    color: gray;
-    padding: 20px;
-}
+    st.success("Agents completed — Search, Summarize, Fact Check done!")
 
-.stButton>button {
-    background: #4f46e5;
-    color: white;
-    border-radius: 10px;
-    border: none;
-    padding: 10px 25px;
-    font-weight: bold;
-}
+    with st.expander("📝 Summary", expanded=True):
+        st.write(result["summary"])
 
-.stButton>button:hover {
-    background: #4338ca;
-    color: white;
-}
+    with st.expander("✅ Fact Check", expanded=True):
+        st.write(result["factcheck"])
 
-</style>
-""", unsafe_allow_html=True)
+    st.markdown("---")
+    st.markdown("### 👤 Human Approval Required")
+    st.info("Review the summary and fact check above. Approve to generate the final report, or re-run to search again.")
 
-st.markdown("""
-<div class="hero">
-    <h1>🔬 Multi-Agent AI Research Assistant</h1>
-    <p>
-        Search • Analyze • Fact Check • Generate Reports
-    </p>
-</div>
-""", unsafe_allow_html=True)
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("✅ Approve — Generate Report"):
+            with st.spinner("📚 Report agent running..."):
+                final = graph.invoke(None, config=config)
+                st.session_state.result = final
+                st.session_state.stage = "report"
+                st.rerun()
+    with col2:
+        if st.button("🔄 Re-run Research"):
+            st.session_state.stage = "input"
+            st.session_state.result = None
+            st.session_state.thread_id = f"thread_{hash(str(st.session_state))}"
+            st.rerun()
 
-query = st.text_input(
-    "Enter a Research Topic",
-    placeholder="e.g. Latest AI trends in healthcare"
-)
+# STAGE 3 — final report
+elif st.session_state.stage == "report":
+    result = st.session_state.result
+    st.success("✅ Research Complete!")
 
-if st.button("🚀 Start Research"):
+    with st.expander("📝 Summary", expanded=False):
+        st.write(result["summary"])
 
-    if query.strip() == "":
-        st.warning("Please enter a topic.")
-        st.stop()
+    with st.expander("✅ Fact Check", expanded=False):
+        st.write(result["factcheck"])
 
-    with st.spinner("Agents are researching..."):
-
-        result = graph.invoke({
-            "query": query
-        })
-
-    st.success("Research Complete!")
-
-    # SUMMARY
-
-    st.markdown("""
-    <div class="card">
-        <h2 style="color:#4f46e5; font-weight:700;">
-            📄 Summary
-        </h2>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.write(result["summary"])
-
-    # FACT CHECK
-
-    st.markdown("""
-    <div class="card">
-        <h2 style="color:#4f46e5; font-weight:700;">
-            ✅ Fact Check
-        </h2>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.write(result["factcheck"])
-
-    # FINAL REPORT
-
-    st.markdown("""
-    <div class="card">
-        <h2 style="color:#4f46e5; font-weight:700;">
-            📚 Final Research Report
-        </h2>
-    </div>
-    """, unsafe_allow_html=True)
-
+    st.markdown("### 📚 Final Research Report")
     st.write(result["final_report"])
 
-with st.sidebar:
-
-    st.title("⚡ Features")
-
-    st.markdown("""
-    - Web Research
-    - AI Summarization
-    - Fact Checking
-    - Report Generation
-    - Multi-Agent Workflow
-    """)
-
-    st.divider()
-
-    st.info(
-        "Built using LangGraph, Tavily, Groq and Streamlit."
-    )
-
-st.markdown("""
-<div class="footer">
-    Built with ❤️ using LangGraph • Groq • Tavily • Streamlit
-</div>
-""", unsafe_allow_html=True)
+    if st.button("🔁 Start New Research"):
+        st.session_state.stage = "input"
+        st.session_state.result = None
+        st.rerun()
